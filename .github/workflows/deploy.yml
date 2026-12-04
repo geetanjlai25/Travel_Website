@@ -1,0 +1,70 @@
+
+name: Travel Website Deploy to DigitalOcean
+
+on:
+  push:
+    branches: ["main"]
+
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Connect to Ubuntu Server and Deploy
+        uses: appleboy/ssh-action@v1.2.0
+
+        with:
+          host: ${{ secrets.SERVER_HOST }}
+          username: ${{ secrets.SERVER_USER }}
+          key: ${{ secrets.SERVER_SSH_KEY }}
+          port: ${{ secrets.SERVER_PORT }}
+          command_timeout: 20m
+
+          script: |
+            set -eu
+
+            echo "Starting Travel Website deployment..."
+
+            # Step 1: Create deployment directory
+            mkdir -p /home/deploy/Travel_Website
+
+            # Step 2: Clone repository if not present
+            if [ ! -d /home/deploy/Travel_Website/.git ]; then
+              git clone https://github.com/geetanjali25/Travel_Website.git /home/deploy/Travel_Website
+            else
+              cd /home/deploy/Travel_Website
+              git pull origin main
+            fi
+
+            # Step 3: Navigate to project directory
+            cd /home/deploy/Travel_Website
+
+            # Step 4: Validate website
+            if [ ! -s index.html ]; then
+              echo "ERROR: index.html not found"
+              exit 1
+            fi
+
+            # Step 5: Create web directory
+            sudo mkdir -p /var/www/travel-website
+
+            # Step 6: Deploy website files
+            rsync -av --delete \
+              --exclude='.git/' \
+              --exclude='.github/' \
+              --exclude='backend/' \
+              --exclude='node_modules/' \
+              ./ /var/www/travel-website/
+
+            # Step 7: Set permissions
+            sudo chown -R deploy:www-data /var/www/travel-website
+            sudo find /var/www/travel-website -type d -exec chmod 755 {} \;
+            sudo find /var/www/travel-website -type f -exec chmod 644 {} \;
+
+            # Step 8: Reload Nginx
+            sudo nginx -t
+            sudo systemctl reload nginx
+
+            echo "Travel Website deployment completed successfully!"
